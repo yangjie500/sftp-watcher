@@ -2,6 +2,8 @@
 
 This document covers day-to-day checks and recovery actions for the watcher.
 
+For error-specific diagnosis and solutions, see [Troubleshooting](troubleshooting.md).
+
 ## Start Locally
 
 Run with the default `.env` file:
