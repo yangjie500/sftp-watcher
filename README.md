@@ -5,6 +5,9 @@
 
 # sftp_watcher
 
+New users: start with the [deployment guide](docs/deployment.md) for local and
+Helm installation. See the [documentation index](docs/README.md) for other topics.
+
 Watcher to watch for new files and do an action
 
 This is where you should write a short paragraph that describes what your module does,
