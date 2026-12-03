@@ -52,8 +52,10 @@ foreach ($RequiredPath in @("pyproject.toml", "uv.lock", "alembic.ini", "alembic
     }
 }
 
-$Python = (Get-Command python -CommandType Application).Source
-$Uv = (Get-Command uv -CommandType Application).Source
+# Hosted runners can expose several installations; use the first match on PATH.
+# Passing all matches to the string parameter would join them into an invalid path.
+$Python = (Get-Command python -CommandType Application | Select-Object -First 1).Source
+$Uv = (Get-Command uv -CommandType Application | Select-Object -First 1).Source
 $PythonInfo = Invoke-CheckedCommand $Python @(
     "-c",
     "import json, platform, struct, sys; print(json.dumps(dict(version=platform.python_version(), implementation=platform.python_implementation(), machine=platform.machine(), bits=struct.calcsize('P') * 8, executable=sys.executable)))"
