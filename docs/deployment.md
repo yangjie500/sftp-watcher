@@ -4,6 +4,9 @@ This guide covers running SFTP Watcher locally and deploying it with Helm.
 The watcher downloads bundles from SFTP, prepares their contents, pushes them to
 Git, and records processing state in `download_state.sqlite3`.
 
+For the Windows air-gapped ZIP with bundled Python and Git, see
+[Windows Air-Gapped Bundle](windows-airgap.md).
+
 ## Prerequisites
 
 - An SFTP server, a readable upload directory, and SFTP credentials.

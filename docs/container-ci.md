@@ -4,6 +4,10 @@ This guide explains how to run the repository's GitHub Actions pipeline to build
 test, and publish the SFTP Watcher container image. For installing the resulting
 image with Helm, see [Deployment](deployment.md).
 
+Windows ZIP builds use a separate, manual-only workflow. See
+[Windows Air-Gapped Bundle](windows-airgap.md); the container triggers below
+do not build that artifact.
+
 ## Pipeline Entry Points
 
 The entry workflow is [ci.yml](../.github/workflows/ci.yml). It calls the reusable
