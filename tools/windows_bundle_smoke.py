@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -95,6 +96,17 @@ def check_git_publish(root: Path) -> None:
     print("Application Git publishing smoke test passed")
 
 
+def check_database_revision(database: Path) -> None:
+    # SQLite's connection context manager ends transactions but does not close it.
+    # Windows cannot remove the temporary database until the handle is closed.
+    with closing(sqlite3.connect(database)) as connection:
+        check(
+            connection.execute("SELECT version_num FROM alembic_version").fetchone()
+            is not None,
+            "Migration did not record a schema version",
+        )
+
+
 def check_windows_bundle(bundle: Path, root: Path, expected_python: str) -> None:
     check(os.name == "nt", "Full bundle checks require Windows")
     check(
@@ -145,12 +157,7 @@ def check_windows_bundle(bundle: Path, root: Path, expected_python: str) -> None
             bundle,
         )
         check("process_state" in listing, "Database admin did not list records")
-    with sqlite3.connect(state / "download_state.sqlite3") as connection:
-        check(
-            connection.execute("SELECT version_num FROM alembic_version").fetchone()
-            is not None,
-            "Migration did not record a schema version",
-        )
+    check_database_revision(state / "download_state.sqlite3")
 
     # A file cannot be a state directory: migration must fail before watcher startup.
     invalid_state = root / "not-a-directory"
