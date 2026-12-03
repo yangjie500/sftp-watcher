@@ -8,7 +8,8 @@ The main entry point is:
 .github/workflows/ci.yml
 ```
 
-The other workflow files are reusable workflows called by `ci.yml`:
+The following files define reusable workflows for `ci.yml` (the debug caller
+is currently commented out):
 
 ```text
 .github/workflows/_tox.yml
@@ -18,6 +19,18 @@ The other workflow files are reusable workflows called by `ci.yml`:
 .github/workflows/_release.yml
 .github/workflows/_debug_container.yml
 ```
+
+## Manual Windows Build
+
+`.github/workflows/windows-airgap-bundle.yml` is a separate entry point named
+**Windows Airgap Bundle**. It has only `workflow_dispatch` and is not called by
+`ci.yml`; pushes, PRs, and release tags do not automatically trigger it.
+
+It builds on `windows-2022`, packages embedded Python and MinGit with the current
+application, runs offline smoke tests, and uploads a ZIP with its SHA-256 checksum.
+Artifacts are retained for 14 days. It does not publish a container or attach
+assets to a GitHub release. See [Windows Air-Gapped Bundle](windows-airgap.md)
+for manual execution, deployment, and current validation limitations.
 
 ## Main CI Workflow
 

@@ -17,6 +17,11 @@ images to GHCR, verify results, and troubleshoot failed builds.
 [Troubleshooting guide](troubleshooting.md): common errors, likely causes,
 diagnostic commands, and recovery steps for local and Helm deployments.
 
+## 4. Windows Air-Gapped Bundle
+
+[Windows bundle guide](windows-airgap.md): manual Windows builds, bundled Python
+and Git, offline deployment, migrations, verification, and upgrades.
+
 ## Further Reference
 
 - [Application Flow](application-flow.md): end-to-end runtime flow.

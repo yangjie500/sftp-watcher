@@ -1,0 +1,76 @@
+name: Windows Airgap Bundle
+
+# Intentionally independent of ci.yml: builds run only when requested.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Keep this version aligned with the embedded archive checksum in the script.
+  PYTHON_VERSION: "3.11.9"
+  UV_VERSION: "0.11.24"
+
+jobs:
+  build:
+    name: Build and verify Windows bundle
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout selected branch or tag
+        uses: actions/checkout@v5
+        with:
+          # setuptools-scm needs tags and history for the application version.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up matching AMD64 Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          architecture: x64
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+
+      - name: Build bundle and run offline smoke tests
+        run: ./tools/build_windows_airgap.ps1 -PythonVersion $env:PYTHON_VERSION
+
+      - name: Write bundle checksum and build summary
+        run: |
+          $archive = "dist/sftp-watcher-windows-airgap.zip"
+          $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  sftp-watcher-windows-airgap.zip" |
+            Set-Content -Path "$archive.sha256" -Encoding ASCII
+          @"
+          ## Windows air-gapped bundle
+
+          - Source ref: $env:GITHUB_REF
+          - Source commit: $env:GITHUB_SHA
+          - Embedded Python: $env:PYTHON_VERSION (AMD64)
+          - uv: $env:UV_VERSION
+          - Packaged application, migration, admin CLI, and local Git publishing checks passed.
+          - ZIP SHA-256: $hash
+
+          Download the ZIP and checksum from this run's artifacts.
+          This build does not test connectivity to your SFTP or GitLab servers.
+          "@ | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload verified bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: sftp-watcher-windows-airgap-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            dist/sftp-watcher-windows-airgap.zip
+            dist/sftp-watcher-windows-airgap.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
