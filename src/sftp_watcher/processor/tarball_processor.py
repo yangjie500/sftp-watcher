@@ -6,6 +6,7 @@ from typing import Any
 from opentelemetry import trace
 from opentelemetry.trace import Span
 
+from sftp_watcher.archive.protocols import DownloadedFileArchiver
 from sftp_watcher.bundle.metadata_extractor import (
     TarballMetadataExtractor,
 )
@@ -45,6 +46,7 @@ class TarballProcessor:
         content_filter: BundleContentFilter,
         helm_chart_expander: HelmChartExpander,
         bundle_handler: PreparedBundleHandler,
+        archiver: DownloadedFileArchiver | None = None,
         release_manifest_writer: ReleaseManifestWriter | None = None,
         metadata_extractor: TarballMetadataExtractor | None = None,
         filename_metadata_separator: str = DEFAULT_FILENAME_METADATA_SEPARATOR,
@@ -53,6 +55,7 @@ class TarballProcessor:
         self._content_filter = content_filter
         self._helm_chart_expander = helm_chart_expander
         self._bundle_handler = bundle_handler
+        self._archiver = archiver
         self._release_manifest_writer = (
             release_manifest_writer or ReleaseManifestWriter()
         )
@@ -95,6 +98,11 @@ class TarballProcessor:
             span.set_attribute("sftp.local_path", record.local_path)
             span.set_attribute("sftp.file.size", record.size)
             span.set_attribute("sftp.file.mtime", record.mtime)
+
+            # Archive the original on every processing attempt, including retries.
+            # Upload failures must not enter the optional metadata error handler.
+            if self._archiver is not None:
+                self._archiver.archive(record)
 
             local_path = Path(record.local_path)
             metadata: dict[str, Any] = {}

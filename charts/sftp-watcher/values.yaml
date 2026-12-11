@@ -3,7 +3,7 @@ replicaCount: 1
 image:
   repository: ghcr.io/yangjie500/sftp-watcher
   pullPolicy: IfNotPresent
-  tag: "3.0.1"
+  tag: "3.0.2"
 
 imagePullSecrets: []
 nameOverride: ""
@@ -30,13 +30,13 @@ securityContext:
 
 config:
   sftp:
-    host: "who.liketoliveinpeace.com"
+    host: "sftpgo-sftp.sftp-watcher.svc.cluster.local"
     port: 22
     username: "sftp-user"
     remoteDir: "upload"
     localDir: /data/watcher_local_directory
     state_store_dir: /data/watcher_state_store
-    pollIntervalSeconds: 10
+    pollIntervalSeconds: 300
     walkMaxDepth: 1
     excludeDirs: ""
     credentialSource: config
@@ -87,9 +87,9 @@ config:
     intervalSeconds: 3600
   git:
     remoteUrl: ""
-    tenantRemoteUrls: {"mario":"https://gitlab.com/cd-dmz/mario/mario-dmz.git","aelham":"https://gitlab.example.com/group/tenant-b.git"}
+    tenantRemoteUrls: {"mario":"https://gitlab.com/cd-dmz/mario/mario-dmz.git","aelham":"https://gitlab.liketoliveinpeace.com/cd-platform-validation-group/aelham/crapi.git"}
     branch: main
-    branchTemplate: "{project_name}/{project_version}"
+    branchTemplate: "release/{tenant_id}-{project_name}-{project_version}"
     username: "git-user"
     authorName: sftp-watcher
     authorEmail: sftp-watcher@example.com
@@ -97,27 +97,41 @@ config:
   bundle:
     filenameMetadataSeparator: "-+"
     containerImageDirs: "images,image,container-images,oci-images"
+  s3Archive:
+    enabled: false
+    endpointUrl: ""
+    bucket: ""
+    prefix: incoming
+    region: ""
+    addressingStyle: path
+    # Mount a PEM CA bundle using extraVolumes and extraVolumeMounts below.
+    caBundlePath: ""
 
 secret:
   create: true
   existingSecret: ""
-  sftpPassword: ""
+  sftpPassword: "xxx"
   aapToken: "asd"
   aapPassword: ""
-  gitPassword: ""
+  gitPassword: "xxx"
   otlpHeaders: ""
+  # Prefer existingSecret with AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY keys.
+  # Leave these blank when using the SDK credential chain instead of static keys.
+  awsAccessKeyId: ""
+  awsSecretAccessKey: ""
+  awsSessionToken: ""
 
 persistence:
   enabled: true
   downloadedFiles:
-    existingClaim: ""
+    existingClaim: "example-df"
     storageClassName: "cephfs"
     accessModes:
       - ReadWriteOnce
     size: 5Gi
     annotations: {}
   stateStore:
-    existingClaim: ""
+    existingClaim: "example-ss"
     storageClassName: "cephfs"
     accessModes:
       - ReadWriteOnce
@@ -136,7 +150,7 @@ migrations:
 databaseAdmin:
   enabled: true
   image:
-    repository: coleifer/sqlite-web
+    repository: ghcr.io/yangjie500/sqlite-web
     pullPolicy: IfNotPresent
     tag: latest
   databasePath: /data/watcher_state_store/download_state.sqlite3

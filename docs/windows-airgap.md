@@ -72,6 +72,8 @@ need package-index access.
 Before upload, the build checks:
 
 - Embedded Python version and application version/imports from bundled packages.
+- S3 SDK imports (`boto3`, `botocore`, `s3transfer`, and `jmespath`) from bundled
+  site-packages, without contacting S3 or resolving credentials.
 - Bundled Git resolution/version and local commit/push operations.
 - Migration through `migrate-db.bat`, including running it twice.
 - Database listing through `sftp-watcher-db.bat` and the schema revision record.
@@ -80,7 +82,7 @@ Before upload, the build checks:
   repository, preserving `.gitlab-ci.yml`, and skipping an identical second publish.
 
 These tests use temporary state and local repositories. They do not contact your
-SFTP server, validate GitLab credentials/TLS, run a GitLab pipeline, or install a
+SFTP or S3 server, validate GitLab credentials/TLS, run a GitLab pipeline, or install a
 Windows service. They do not replace the normal CI test suite.
 
 ## Download and Verify
@@ -181,6 +183,51 @@ build. Existing process environment variables override `.env` values.
 The server still needs internal SFTP/GitLab connectivity, plus CyberArk or
 telemetry connectivity if enabled. Configure trusted CAs for private HTTPS
 services. Telemetry TLS settings do not control Git's certificate checks.
+
+### Optional S3 Archive
+
+Build a new ZIP from the S3-enabled source and updated lockfile. The build script
+already exports production dependencies from `uv.lock`, so it includes Boto3 and
+its dependencies without installing an AWS CLI or development typing stubs.
+Existing ZIPs do not acquire the SDK when configuration is changed.
+
+Add these settings to the bundle-root `.env`, or supply them to the runtime account
+through its environment:
+
+```dotenv
+S3_ARCHIVE_ENABLED=true
+S3_ARCHIVE_ENDPOINT_URL=https://s3.example.internal
+S3_ARCHIVE_BUCKET=bundle-archive
+S3_ARCHIVE_PREFIX=incoming
+S3_ARCHIVE_REGION=us-east-1
+S3_ARCHIVE_ADDRESSING_STYLE=path
+S3_ARCHIVE_CA_BUNDLE_PATH=C:/sftp-watcher/certs/internal-ca.pem
+AWS_ACCESS_KEY_ID=replace-with-access-key
+AWS_SECRET_ACCESS_KEY=replace-with-secret-key
+# AWS_SESSION_TOKEN=replace-with-session-token
+```
+
+Confirm the region with your storage administrator. Place the PEM CA bundle at
+`C:\sftp-watcher\certs\internal-ca.pem`, readable by the runtime account. Omit the
+CA setting if the service is already trusted by the SDK. This certificate is
+deployment-specific and is not included in the build. HTTPS verification remains
+enabled; telemetry/Git TLS settings do not change S3 verification.
+
+Keep credentials out of the ZIP, source control, and build logs. Omit AWS variables
+when using another SDK credential provider. Restart the watcher after changing
+configuration or credentials. An air-gapped server still needs network access to
+the internal S3 endpoint when this feature is enabled.
+
+Check the packaged SDK without contacting S3:
+
+```powershell
+.\python\python.exe -c "import boto3, botocore, s3transfer; print(boto3.__version__)"
+```
+
+Validate an actual SFTP bundle after startup: confirm the original object is in
+the bucket before Git publishing. Upload failures stop processing that file and
+leave it failed, not automatically retried. See
+[S3 deployment and verification](deployment.md#optional-s3-archiving).
 
 ## Migrate, Start, and Verify
 

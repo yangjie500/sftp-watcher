@@ -1,8 +1,10 @@
 import logging
 import time
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
+from sftp_watcher.archive.factory import open_s3_archiver
 from sftp_watcher.bundle.content_filter import (
     ContainerImageRemovingBundleContentFilter,
 )
@@ -42,6 +44,11 @@ logger = logging.getLogger(__name__)
 
 def start_application(env_file: Path) -> None:
     app_config = AppConfig.from_env(env_file)
+    with ExitStack() as resources:
+        _run_application(app_config, resources)
+
+
+def _run_application(app_config: AppConfig, resources: ExitStack) -> None:
     sftp_config = app_config.sftp
     git_config = app_config.git
     bundle_config = app_config.bundle
@@ -66,6 +73,7 @@ def start_application(env_file: Path) -> None:
         enabled=sftp_config.telemetry_enabled,
         verify_tls=sftp_config.telemetry_verify_tls,
     )
+    resources.callback(observability.shutdown)
 
     sftp_credential_provider = _build_credential_provider(
         config=sftp_config,
@@ -83,6 +91,9 @@ def start_application(env_file: Path) -> None:
     repository = SQLiteDownloadRecordRepository(
         local_dir=sftp_config.state_store_dir,
     )
+    resources.callback(repository.close)
+
+    archiver = resources.enter_context(open_s3_archiver(app_config.s3))
 
     state_service = DownloadStateService(repository)
 
@@ -114,6 +125,7 @@ def start_application(env_file: Path) -> None:
                 ),
                 helm_chart_expander=PackagedHelmChartExpander(),
                 bundle_handler=bundle_handler,
+                archiver=archiver,
                 release_manifest_writer=ReleaseManifestWriter(),
                 filename_metadata_separator=bundle_config.filename_metadata_separator,
             ),
@@ -157,10 +169,6 @@ def start_application(env_file: Path) -> None:
 
     except KeyboardInterrupt:
         logger.info("SFTP watcher application stopped by user")
-
-    finally:
-        repository.close()
-        observability.shutdown()
 
 
 def _build_credential_provider(

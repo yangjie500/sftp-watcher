@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -14,6 +15,52 @@ from sftp_watcher.bundle.models import (
 from sftp_watcher.bundle.release_manifest_writer import ReleaseManifestWriter
 from sftp_watcher.processor.tarball_processor import TarballProcessor
 from sftp_watcher.state_store.models import DownloadRecord
+
+
+@pytest.mark.parametrize("upload_fails", [False, True])
+def test_archive_runs_before_metadata_and_bundle_processing(
+    tmp_path: Path, upload_fails: bool
+) -> None:
+    local_path = tmp_path / "tenant-a-+my-project-+1.2.3.tar.gz.bundle"
+    local_path.write_bytes(b"original bundle")
+    record = _record(local_path)
+    extractor = FakeBundleExtractor()
+    handler = FakeBundleHandler()
+    metadata = Mock(wraps=FakeMetadataExtractor())
+    archiver = Mock()
+    error = RuntimeError("upload failed")
+
+    def upload(received: DownloadRecord) -> None:
+        assert received == record
+        assert local_path.read_bytes() == b"original bundle"
+        assert extractor.bundle_path is None
+        assert handler.request is None
+        metadata.extract.assert_not_called()
+        if upload_fails:
+            raise error
+
+    archiver.archive.side_effect = upload
+    processor = TarballProcessor(
+        bundle_extractor=extractor,
+        content_filter=FakeContentFilter(),
+        helm_chart_expander=FakeHelmChartExpander(),
+        bundle_handler=handler,
+        metadata_extractor=metadata,
+        archiver=archiver,
+    )
+    if upload_fails:
+        with pytest.raises(RuntimeError, match="upload failed") as caught:
+            processor.process(record)
+        assert caught.value is error
+        assert extractor.bundle_path is None
+        assert handler.request is None
+        metadata.extract.assert_not_called()
+    else:
+        processor.process(record)
+        assert handler.request is not None
+        metadata.extract.assert_called_once_with(local_path)
+    archiver.archive.assert_called_once_with(record)
+    assert local_path.read_bytes() == b"original bundle"
 
 
 def test_process_extracts_filters_and_handles_bundle(tmp_path: Path) -> None:

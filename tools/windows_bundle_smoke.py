@@ -107,6 +107,26 @@ def check_database_revision(database: Path) -> None:
         )
 
 
+def check_packaged_imports(site_packages: Path) -> None:
+    for name in (
+        "sftp_watcher.app",
+        "paramiko",
+        "sqlalchemy",
+        "alembic",
+        "cryptography",
+        "boto3",
+        "botocore",
+        "s3transfer",
+        "jmespath",
+    ):
+        module = importlib.import_module(name)
+        check(
+            module.__file__ is not None
+            and Path(module.__file__).resolve().is_relative_to(site_packages),
+            f"Import did not come from bundled site-packages: {name}",
+        )
+
+
 def check_windows_bundle(bundle: Path, root: Path, expected_python: str) -> None:
     check(os.name == "nt", "Full bundle checks require Windows")
     check(
@@ -123,19 +143,7 @@ def check_windows_bundle(bundle: Path, root: Path, expected_python: str) -> None
         "Application is not resolving bundled Git",
     )
     site_packages = (bundle / "app/Lib/site-packages").resolve()
-    for name in (
-        "sftp_watcher.app",
-        "paramiko",
-        "sqlalchemy",
-        "alembic",
-        "cryptography",
-    ):
-        module = importlib.import_module(name)
-        check(
-            module.__file__ is not None
-            and Path(module.__file__).resolve().is_relative_to(site_packages),
-            f"Import did not come from bundled site-packages: {name}",
-        )
+    check_packaged_imports(site_packages)
     version = run([sys.executable, "-m", "sftp_watcher", "--version"], bundle)
     check(bool(version.strip()), "Application version output is empty")
 
