@@ -1,9 +1,11 @@
+import json
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
 import pytest
 
+from sftp_watcher.archive.models import ArchiveResult
 from sftp_watcher.bundle.metadata_extractor import TarballMetadataExtractor
 from sftp_watcher.bundle.models import (
     BundleExtractionResult,
@@ -28,9 +30,11 @@ def test_archive_runs_before_metadata_and_bundle_processing(
     handler = FakeBundleHandler()
     metadata = Mock(wraps=FakeMetadataExtractor())
     archiver = Mock()
+    manifest_writer = Mock(wraps=ReleaseManifestWriter())
+    artifact = ArchiveResult(bucket="archive", object_key="actual-upload/key.bundle")
     error = RuntimeError("upload failed")
 
-    def upload(received: DownloadRecord) -> None:
+    def upload(received: DownloadRecord) -> ArchiveResult:
         assert received == record
         assert local_path.read_bytes() == b"original bundle"
         assert extractor.bundle_path is None
@@ -38,6 +42,7 @@ def test_archive_runs_before_metadata_and_bundle_processing(
         metadata.extract.assert_not_called()
         if upload_fails:
             raise error
+        return artifact
 
     archiver.archive.side_effect = upload
     processor = TarballProcessor(
@@ -47,6 +52,7 @@ def test_archive_runs_before_metadata_and_bundle_processing(
         bundle_handler=handler,
         metadata_extractor=metadata,
         archiver=archiver,
+        release_manifest_writer=manifest_writer,
     )
     if upload_fails:
         with pytest.raises(RuntimeError, match="upload failed") as caught:
@@ -55,10 +61,17 @@ def test_archive_runs_before_metadata_and_bundle_processing(
         assert extractor.bundle_path is None
         assert handler.request is None
         metadata.extract.assert_not_called()
+        manifest_writer.write.assert_not_called()
     else:
         processor.process(record)
         assert handler.request is not None
         metadata.extract.assert_called_once_with(local_path)
+        assert handler.manifest is not None
+        assert handler.manifest["artifact"] == {
+            "bucket": artifact.bucket,
+            "object_key": artifact.object_key,
+        }
+        assert manifest_writer.write.call_args.kwargs["artifact"] is artifact
     archiver.archive.assert_called_once_with(record)
     assert local_path.read_bytes() == b"original bundle"
 
@@ -93,6 +106,7 @@ def test_process_extracts_filters_and_handles_bundle(tmp_path: Path) -> None:
         "remote_tarball_path": (
             "/remote/tenant-a-+my-project-+1.2.3-+20241028T115959.tar.gz.bundle"
         ),
+        "artifact": None,
     }
     assert bundle_handler.request == PreparedBundleRequest(
         source_dir=bundle_extractor.extracted_dir,
@@ -150,6 +164,7 @@ def test_process_uses_configured_filename_metadata_separator(tmp_path: Path) -> 
         "project_name": "my-project",
         "project_version": "1.2.3",
         "remote_tarball_path": "/remote/tenant-a__my-project__1.2.3.tar.gz.bundle",
+        "artifact": None,
     }
     assert bundle_handler.request is not None
     assert bundle_handler.request.tenant_id == "tenant-a"
@@ -227,9 +242,13 @@ class FakeBundleHandler:
     def __init__(self, *, error: Exception | None = None) -> None:
         self._error = error
         self.request: PreparedBundleRequest | None = None
+        self.manifest: dict[str, Any] | None = None
 
     def handle(self, request: PreparedBundleRequest) -> PreparedBundleResult:
         self.request = request
+        manifest_path = request.source_dir / "release.json"
+        if manifest_path.exists():
+            self.manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
         if self._error is not None:
             raise self._error
@@ -255,6 +274,7 @@ class FakeReleaseManifestWriter(ReleaseManifestWriter):
         project_name: str,
         project_version: str,
         remote_tarball_path: str,
+        artifact: ArchiveResult | None = None,
     ) -> Path:
         self.request = {
             "directory": directory,
@@ -262,6 +282,7 @@ class FakeReleaseManifestWriter(ReleaseManifestWriter):
             "project_name": project_name,
             "project_version": project_version,
             "remote_tarball_path": remote_tarball_path,
+            "artifact": artifact,
         }
 
         return directory / "release.json"

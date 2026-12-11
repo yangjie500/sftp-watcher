@@ -4,7 +4,7 @@ from contextlib import contextmanager
 import boto3
 from botocore.config import Config
 
-from sftp_watcher.archive.object_key import IdentityArchiveObjectKeyGenerator
+from sftp_watcher.archive.object_key import FilenameArchiveObjectKeyGenerator
 from sftp_watcher.archive.protocols import DownloadedFileArchiver
 from sftp_watcher.archive.s3_archiver import S3DownloadedFileArchiver
 from sftp_watcher.config.s3 import S3ArchiveConfig
@@ -21,7 +21,7 @@ def open_s3_archiver(
     if not config.endpoint_url or not config.bucket or not config.region:
         raise ValueError("Enabled S3 archiving requires endpoint, bucket, and region")
 
-    key_generator = IdentityArchiveObjectKeyGenerator(prefix=config.prefix)
+    key_generator = FilenameArchiveObjectKeyGenerator(prefix=config.prefix)
     # Use the SDK credential chain, including refreshable credentials and tokens.
     # Only S3 stubs are installed; other service overloads remain unknown to Pyright.
     client = boto3.session.Session().client(  # pyright: ignore[reportUnknownMemberType]

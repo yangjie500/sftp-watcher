@@ -108,10 +108,15 @@ timeout, and standard retries with three total attempts per SDK request. These
 are code defaults, not environment settings or a deadline for the whole upload.
 Optional request/response checksums are set to `when_required` for compatibility.
 
-Object keys have the form `<prefix>/<identity-sha256>/<original-filename>`.
-The identity is the remote path, size, and modification time, not a content hash.
-Retries reuse the same key but upload again; versioned buckets may retain multiple
-versions. An upload failure stops that file before Git publishing and the existing
+Object keys have the form `<prefix>/<original-filename>`, or just the filename
+when the prefix is empty. The filename comes from the remote path's basename.
+No identity hash or remote directory is included. Files with the same filename
+target the same key even when their remote directories, sizes, or modification
+times differ; later uploads can overwrite earlier artifacts. Use unique filenames
+if older manifests must keep retrieving the original bytes. Retries upload again;
+versioned buckets may retain multiple versions, but manifests do not select a
+version. Existing objects under hashed keys and older manifests are not migrated.
+An upload failure stops that file before Git publishing and the existing
 watcher marks it failed. Failed records are not retried automatically. See
 [Deployment](deployment.md#optional-s3-archiving) for configuration examples.
 

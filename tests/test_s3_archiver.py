@@ -9,7 +9,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import StatusCode
 
-from sftp_watcher.archive.object_key import IdentityArchiveObjectKeyGenerator
+from sftp_watcher.archive.object_key import FilenameArchiveObjectKeyGenerator
 from sftp_watcher.archive.protocols import DownloadedFileArchiver
 from sftp_watcher.archive.s3_archiver import S3DownloadedFileArchiver
 from sftp_watcher.state_store.models import DownloadRecord
@@ -53,7 +53,7 @@ def make_archiver(client: FakeS3Client) -> S3DownloadedFileArchiver:
     return S3DownloadedFileArchiver(
         client=client,
         bucket="bundle-archive",
-        object_key_generator=IdentityArchiveObjectKeyGenerator(prefix="incoming"),
+        object_key_generator=FilenameArchiveObjectKeyGenerator(prefix="incoming"),
     )
 
 
@@ -66,9 +66,7 @@ def test_uploads_original_file_and_returns_destination(
         result = archiver.archive(record)
 
     assert result.bucket == "bundle-archive"
-    assert result.object_key == IdentityArchiveObjectKeyGenerator(
-        prefix="incoming"
-    ).generate(record)
+    assert result.object_key == "incoming/original.tar.gz.bundle"
     assert client.calls == [(record.local_path, result.bucket, result.object_key)]
     assert client.contents == [b"original unchanged archive bytes"]
     assert Path(record.local_path).read_bytes() == client.contents[0]
@@ -131,7 +129,7 @@ def test_rejects_invalid_bucket(bucket: str) -> None:
         S3DownloadedFileArchiver(
             client=FakeS3Client(),
             bucket=bucket,
-            object_key_generator=IdentityArchiveObjectKeyGenerator(),
+            object_key_generator=FilenameArchiveObjectKeyGenerator(),
         )
 
 

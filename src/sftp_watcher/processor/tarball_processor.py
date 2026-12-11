@@ -101,8 +101,9 @@ class TarballProcessor:
 
             # Archive the original on every processing attempt, including retries.
             # Upload failures must not enter the optional metadata error handler.
-            if self._archiver is not None:
-                self._archiver.archive(record)
+            archive_result = (
+                self._archiver.archive(record) if self._archiver is not None else None
+            )
 
             local_path = Path(record.local_path)
             metadata: dict[str, Any] = {}
@@ -219,6 +220,7 @@ class TarballProcessor:
                     project_name=project_name,
                     project_version=project_version,
                     remote_tarball_path=record.remote_path,
+                    artifact=archive_result,
                 )
                 span.set_attribute("release_manifest.written", True)
                 span.set_attribute(

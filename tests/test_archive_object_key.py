@@ -1,9 +1,8 @@
-import hashlib
 from dataclasses import replace
 
 import pytest
 
-from sftp_watcher.archive.object_key import IdentityArchiveObjectKeyGenerator
+from sftp_watcher.archive.object_key import FilenameArchiveObjectKeyGenerator
 from sftp_watcher.state_store.models import DownloadRecord
 
 
@@ -19,10 +18,9 @@ def record() -> DownloadRecord:
 
 
 def test_key_format_is_stable(record: DownloadRecord) -> None:
-    generator = IdentityArchiveObjectKeyGenerator(prefix="incoming")
-    digest = hashlib.sha256(b'["upload/bundle.tar.gz",123,456]').hexdigest()
+    generator = FilenameArchiveObjectKeyGenerator(prefix="incoming")
 
-    assert generator.generate(record) == f"incoming/{digest}/bundle.tar.gz"
+    assert generator.generate(record) == "incoming/bundle.tar.gz"
     assert generator.generate(record) == generator.generate(record)
 
 
@@ -30,16 +28,15 @@ def test_key_format_is_stable(record: DownloadRecord) -> None:
 def test_prefix_boundary_slashes_are_normalized(
     record: DownloadRecord, prefix: str
 ) -> None:
-    expected = IdentityArchiveObjectKeyGenerator(prefix="incoming").generate(record)
-    assert IdentityArchiveObjectKeyGenerator(prefix=prefix).generate(record) == expected
+    expected = FilenameArchiveObjectKeyGenerator(prefix="incoming").generate(record)
+    assert FilenameArchiveObjectKeyGenerator(prefix=prefix).generate(record) == expected
 
 
 def test_empty_prefix_and_nested_prefix(record: DownloadRecord) -> None:
-    key = IdentityArchiveObjectKeyGenerator().generate(record)
-    assert not key.startswith("/")
-    assert len(key.split("/")) == 2
+    key = FilenameArchiveObjectKeyGenerator().generate(record)
+    assert key == "bundle.tar.gz"
     assert (
-        IdentityArchiveObjectKeyGenerator(prefix="archive/incoming").generate(record)
+        FilenameArchiveObjectKeyGenerator(prefix="archive/incoming").generate(record)
         == f"archive/incoming/{key}"
     )
 
@@ -47,24 +44,34 @@ def test_empty_prefix_and_nested_prefix(record: DownloadRecord) -> None:
 @pytest.mark.parametrize("prefix", ["../incoming", "a/./b", "a//b", "a\\b"])
 def test_rejects_ambiguous_prefix(prefix: str) -> None:
     with pytest.raises(ValueError, match="Archive prefix"):
-        IdentityArchiveObjectKeyGenerator(prefix=prefix)
+        FilenameArchiveObjectKeyGenerator(prefix=prefix)
 
 
-def test_each_identity_component_changes_the_key(record: DownloadRecord) -> None:
-    generator = IdentityArchiveObjectKeyGenerator()
+def test_same_filename_shares_key_despite_different_identity(
+    record: DownloadRecord,
+) -> None:
+    generator = FilenameArchiveObjectKeyGenerator()
     variants = (
         record,
         replace(record, remote_path="another/bundle.tar.gz"),
         replace(record, size=124),
         replace(record, mtime=457),
     )
-    assert len({generator.generate(item) for item in variants}) == len(variants)
+    assert {generator.generate(item) for item in variants} == {"bundle.tar.gz"}
+
+
+def test_different_filenames_have_different_keys(record: DownloadRecord) -> None:
+    generator = FilenameArchiveObjectKeyGenerator(prefix="incoming")
+    assert generator.generate(replace(record, remote_path="upload/other.bundle")) == (
+        "incoming/other.bundle"
+    )
+    assert generator.generate(record) == "incoming/bundle.tar.gz"
 
 
 def test_local_path_state_and_display_name_do_not_change_key(
     record: DownloadRecord,
 ) -> None:
-    generator = IdentityArchiveObjectKeyGenerator()
+    generator = FilenameArchiveObjectKeyGenerator()
     retry = replace(
         record,
         local_path="C:\\downloads\\bundle.tar.gz",
@@ -79,23 +86,31 @@ def test_rejects_remote_paths_without_a_filename(
     record: DownloadRecord, remote_path: str
 ) -> None:
     with pytest.raises(ValueError, match="must identify a file"):
-        IdentityArchiveObjectKeyGenerator().generate(
+        FilenameArchiveObjectKeyGenerator().generate(
             replace(record, remote_path=remote_path)
         )
 
 
 def test_key_limit_counts_utf8_bytes(record: DownloadRecord) -> None:
-    # Each escaped character encodes to two bytes; the final key also has a digest.
-    filename = "\u00e9" * 480
+    # Each escaped character encodes to two bytes.
+    filename = "\u00e9" * 513
     with pytest.raises(ValueError, match="1024 UTF-8 bytes"):
-        IdentityArchiveObjectKeyGenerator().generate(
+        FilenameArchiveObjectKeyGenerator().generate(
             replace(record, remote_path=f"upload/{filename}")
         )
 
 
 def test_key_accepts_unicode_filename(record: DownloadRecord) -> None:
     filename = "\u00e9.tar.gz"
-    key = IdentityArchiveObjectKeyGenerator().generate(
+    key = FilenameArchiveObjectKeyGenerator().generate(
         replace(record, remote_path=f"upload/{filename}")
     )
-    assert key.endswith(f"/{filename}")
+    assert key == filename
+
+
+def test_key_limit_includes_prefix(record: DownloadRecord) -> None:
+    generator = FilenameArchiveObjectKeyGenerator(prefix="incoming")
+    filename = "a" * (1024 - len("incoming/"))
+    assert len(generator.generate(replace(record, remote_path=filename))) == 1024
+    with pytest.raises(ValueError, match="1024 UTF-8 bytes"):
+        generator.generate(replace(record, remote_path=filename + "a"))
