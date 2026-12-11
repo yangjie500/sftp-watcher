@@ -64,3 +64,16 @@ data:
   GIT_TIMEOUT_SECONDS: {{ .Values.config.git.timeoutSeconds | quote }}
   BUNDLE_FILENAME_METADATA_SEPARATOR: {{ .Values.config.bundle.filenameMetadataSeparator | quote }}
   BUNDLE_CONTAINER_IMAGE_DIRS: {{ .Values.config.bundle.containerImageDirs | quote }}
+  S3_ARCHIVE_ENABLED: {{ .Values.config.s3Archive.enabled | quote }}
+  {{- if .Values.config.s3Archive.enabled }}
+  S3_ARCHIVE_ENDPOINT_URL: {{ required "config.s3Archive.endpointUrl is required when S3 archiving is enabled" .Values.config.s3Archive.endpointUrl | quote }}
+  S3_ARCHIVE_BUCKET: {{ required "config.s3Archive.bucket is required when S3 archiving is enabled" .Values.config.s3Archive.bucket | quote }}
+  S3_ARCHIVE_REGION: {{ required "config.s3Archive.region is required when S3 archiving is enabled" .Values.config.s3Archive.region | quote }}
+  {{- else }}
+  S3_ARCHIVE_ENDPOINT_URL: {{ .Values.config.s3Archive.endpointUrl | quote }}
+  S3_ARCHIVE_BUCKET: {{ .Values.config.s3Archive.bucket | quote }}
+  S3_ARCHIVE_REGION: {{ .Values.config.s3Archive.region | quote }}
+  {{- end }}
+  S3_ARCHIVE_PREFIX: {{ .Values.config.s3Archive.prefix | quote }}
+  S3_ARCHIVE_ADDRESSING_STYLE: {{ .Values.config.s3Archive.addressingStyle | quote }}
+  S3_ARCHIVE_CA_BUNDLE_PATH: {{ .Values.config.s3Archive.caBundlePath | quote }}
