@@ -76,6 +76,45 @@ These values are used when `SFTP_CREDENTIAL_SOURCE=cyberark_ccp`.
 | `GIT_AUTHOR_EMAIL` | No | `sftp-watcher@example.com` | `sftp-watcher@example.com` | Git author email used for commits created by the watcher. |
 | `GIT_TIMEOUT_SECONDS` | No | `60` | `120` | Timeout for each Git command. |
 
+## S3 Archive
+
+Optional archiving uploads the original downloaded tarball to an existing bucket
+before metadata extraction, unpacking, and Git publishing. It does not replace
+Git publishing or upload the prepared chart directory. When disabled, no S3
+client is created and S3 settings are ignored by the application.
+
+| Variable | Required | Default | Example | Description |
+| --- | --- | --- | --- | --- |
+| `S3_ARCHIVE_ENABLED` | No | `false` | `true` | Enables original-tarball archiving. |
+| `S3_ARCHIVE_ENDPOINT_URL` | When enabled | None | `https://s3.example.internal` | S3-compatible service endpoint, not a bucket URL. Must be HTTP(S), without embedded credentials, query, or fragment. |
+| `S3_ARCHIVE_BUCKET` | When enabled | None | `bundle-archive` | Existing destination bucket name, not a path. The application does not create buckets. |
+| `S3_ARCHIVE_PREFIX` | No | `incoming` | `incoming/bundles` | Object key prefix. Empty means no prefix. Uses `/` separators; no empty internal segments, `.` or `..`. |
+| `S3_ARCHIVE_REGION` | When enabled | None | `us-east-1` | Signing region expected by your storage service; confirm with its administrator. |
+| `S3_ARCHIVE_ADDRESSING_STYLE` | No | `path` | `path` | `path`, `virtual`, or `auto`. Virtual addressing requires matching DNS and TLS certificates. |
+| `S3_ARCHIVE_CA_BUNDLE_PATH` | No | None | `/etc/sftp-watcher/certs/s3-ca.pem` | Optional PEM CA bundle; must be an existing file inside the runtime. HTTPS verification stays enabled. |
+| `AWS_ACCESS_KEY_ID` | For environment-based credentials | SDK credential chain | `<access-key>` | Access key supplied to Boto3, not stored in the application config object. Treat as a secret. |
+| `AWS_SECRET_ACCESS_KEY` | With access key | SDK credential chain | `<secret-key>` | Secret key. Supply together with the access key. |
+| `AWS_SESSION_TOKEN` | For temporary credentials | None | `<session-token>` | Session token when required by the credential issuer. Omit for permanent access keys. |
+
+Credentials use Boto3's standard credential chain. Do not set empty or placeholder
+AWS keys when relying on another credential provider. The application supplies
+the endpoint and region explicitly; `AWS_DEFAULT_REGION` is not a substitute
+for `S3_ARCHIVE_REGION`. SFTP, Git, CyberArk, and telemetry credentials/TLS flags
+do not configure S3. There is no S3 TLS-verification bypass flag. Plain HTTP is
+accepted but does not encrypt the upload; prefer HTTPS with a trusted CA.
+
+The client uses Signature V4, a 10-second connection timeout, a 60-second read
+timeout, and standard retries with three total attempts per SDK request. These
+are code defaults, not environment settings or a deadline for the whole upload.
+Optional request/response checksums are set to `when_required` for compatibility.
+
+Object keys have the form `<prefix>/<identity-sha256>/<original-filename>`.
+The identity is the remote path, size, and modification time, not a content hash.
+Retries reuse the same key but upload again; versioned buckets may retain multiple
+versions. An upload failure stops that file before Git publishing and the existing
+watcher marks it failed. Failed records are not retried automatically. See
+[Deployment](deployment.md#optional-s3-archiving) for configuration examples.
+
 ## Bundle Processing
 
 | Variable | Required | Default | Example | Description |
@@ -152,6 +191,16 @@ environment variables. Comma-separated fields shown below are strings.
 | `GIT_AUTHOR_NAME` | `config.git.authorName` |
 | `GIT_AUTHOR_EMAIL` | `config.git.authorEmail` |
 | `GIT_TIMEOUT_SECONDS` | `config.git.timeoutSeconds` |
+| `S3_ARCHIVE_ENABLED` | `config.s3Archive.enabled` |
+| `S3_ARCHIVE_ENDPOINT_URL` | `config.s3Archive.endpointUrl` |
+| `S3_ARCHIVE_BUCKET` | `config.s3Archive.bucket` |
+| `S3_ARCHIVE_PREFIX` | `config.s3Archive.prefix` |
+| `S3_ARCHIVE_REGION` | `config.s3Archive.region` |
+| `S3_ARCHIVE_ADDRESSING_STYLE` | `config.s3Archive.addressingStyle` |
+| `S3_ARCHIVE_CA_BUNDLE_PATH` | `config.s3Archive.caBundlePath` plus `extraVolumes` / `extraVolumeMounts` |
+| `AWS_ACCESS_KEY_ID` | `secret.awsAccessKeyId` or an existing Secret key |
+| `AWS_SECRET_ACCESS_KEY` | `secret.awsSecretAccessKey` or an existing Secret key |
+| `AWS_SESSION_TOKEN` | `secret.awsSessionToken` or an existing Secret key |
 | `BUNDLE_FILENAME_METADATA_SEPARATOR` | `config.bundle.filenameMetadataSeparator` |
 | `BUNDLE_CONTAINER_IMAGE_DIRS` | `config.bundle.containerImageDirs` |
 | `SFTP_WATCHER_TELEMETRY_ENABLED` | `config.telemetry.enabled` |
@@ -183,6 +232,15 @@ When using `secret.existingSecret`, supply keys such as `SFTP_PASSWORD` and
 `GIT_PASSWORD` in that Kubernetes Secret; the chart does not populate it from
 `secret.sftpPassword` or `secret.gitPassword`. See the deployment guide for
 Secret creation and PVC configuration.
+
+For S3, the existing Secret can also hold `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY`, and optionally `AWS_SESSION_TOKEN`. The chart only emits
+inline AWS credential keys when their values are non-empty. Credentials never go
+in the ConfigMap. Enabling `config.s3Archive.enabled` requires non-empty endpoint,
+bucket, and region Helm values; otherwise rendering fails. Setting a CA path does
+not mount it automatically. Use the existing extra-volume hooks as shown in the
+deployment guide. Restart the watcher after changing credentials, config, or CA
+files; the chart does not automatically roll pods when those resources change.
 
 ## Settings Not Active in the Current Application
 

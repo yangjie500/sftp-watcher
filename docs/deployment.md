@@ -2,7 +2,8 @@
 
 This guide covers running SFTP Watcher locally and deploying it with Helm.
 The watcher downloads bundles from SFTP, prepares their contents, pushes them to
-Git, and records processing state in `download_state.sqlite3`.
+Git, and records processing state in `download_state.sqlite3`. It can optionally
+archive the original tarball to S3-compatible storage before processing it.
 
 For the Windows air-gapped ZIP with bundled Python and Git, see
 [Windows Air-Gapped Bundle](windows-airgap.md).
@@ -272,6 +273,120 @@ kubectl describe pod -n sftp-watcher <pod-name>
 
 Common causes include missing PVCs, an unavailable StorageClass, unwritable
 storage, missing Secret keys, and an unpublished image tag.
+
+## Optional S3 Archiving
+
+Use a release/image built from the S3-enabled source and updated `uv.lock`.
+Older images, including the chart's current `3.0.2` default, do not gain S3 support
+by setting environment variables. Update `image.tag` to your newly built image;
+the same applies to rebuilding the Windows ZIP. `boto3` is a production dependency;
+`boto3-stubs[s3]` is development-only. No AWS CLI is needed.
+
+Provision an existing bucket and credentials that allow uploads, including
+multipart uploads, and network access from the watcher to your internal endpoint.
+Confirm its signing region and CA trust. Archiving is disabled by default and Git
+configuration remains required when enabling it.
+
+### Local Configuration
+
+Add to your private `.env` (replace the endpoint, bucket, region, and credentials):
+
+```dotenv
+S3_ARCHIVE_ENABLED=true
+S3_ARCHIVE_ENDPOINT_URL=https://s3.example.internal
+S3_ARCHIVE_BUCKET=bundle-archive
+S3_ARCHIVE_PREFIX=incoming
+S3_ARCHIVE_REGION=us-east-1
+S3_ARCHIVE_ADDRESSING_STYLE=path
+S3_ARCHIVE_CA_BUNDLE_PATH=/etc/sftp-watcher/certs/s3-ca.pem
+AWS_ACCESS_KEY_ID=replace-with-access-key
+AWS_SECRET_ACCESS_KEY=replace-with-secret-key
+# AWS_SESSION_TOKEN=replace-with-session-token
+```
+
+Omit the CA variable when the endpoint is already trusted by the SDK. Otherwise,
+place the PEM bundle at the configured path, readable by the runtime account.
+Omit the AWS variables when using another SDK credential provider. Do not use
+production credentials in a committed example or container image.
+
+### Helm Configuration
+
+Add the AWS credential keys above to the private `watcher-secrets.env` from the
+earlier deployment steps. Keep its SFTP and Git credentials too. Update that
+existing Secret without displaying the values:
+
+```bash
+kubectl create secret generic watcher-credentials \
+  --namespace sftp-watcher --from-env-file=watcher-secrets.env \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+For an internal CA, create a ConfigMap containing only the public CA certificate
+bundle (never include a private key):
+
+```bash
+kubectl create configmap watcher-s3-ca --namespace sftp-watcher \
+  --from-file=s3-ca.pem=/path/to/internal-ca.pem \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+Merge this into `my-values.yaml`, preserving your existing volumes and mounts:
+
+```yaml
+config:
+  s3Archive:
+    enabled: true
+    endpointUrl: https://s3.example.internal
+    bucket: bundle-archive
+    prefix: incoming
+    region: us-east-1
+    addressingStyle: path
+    caBundlePath: /etc/sftp-watcher/certs/s3/s3-ca.pem
+secret:
+  create: false
+  existingSecret: watcher-credentials
+extraVolumes:
+  - name: s3-ca
+    configMap:
+      name: watcher-s3-ca
+extraVolumeMounts:
+  - name: s3-ca
+    mountPath: /etc/sftp-watcher/certs/s3
+    readOnly: true
+```
+
+Helm replaces lists rather than merging their items. Keep other entries in
+`extraVolumes` and `extraVolumeMounts` when adding this mount. If a custom CA is
+unnecessary, leave `caBundlePath: ""` and omit both CA entries. These hooks mount
+the certificate in the watcher; the database migration container does not use S3.
+Both the Secret and ConfigMap must exist in the release namespace.
+
+Alternatively, chart-managed Secrets accept `secret.awsAccessKeyId`,
+`secret.awsSecretAccessKey`, and `secret.awsSessionToken`. Prefer an existing Secret
+to avoid putting credentials in Helm values/release history. Do not put secrets
+in `config.s3Archive` or command-line `--set` arguments.
+
+Run the Helm lint, template, and upgrade commands above. After changing only
+configuration, credentials, or CA data, explicitly restart the watcher because
+the chart does not add automatic rollout checksums:
+
+```bash
+kubectl rollout restart deployment/watcher-sftp-watcher -n sftp-watcher
+kubectl rollout status deployment/watcher-sftp-watcher -n sftp-watcher
+```
+
+### Verify Archiving
+
+Upload a new valid test bundle through SFTP. Look for `Archived original tarball
+to S3` with the bucket and object key, inspect that object using your storage
+service's tools, and confirm Git publishing follows. When telemetry is enabled,
+the upload also produces an `sftp_watcher.archive_file` span.
+
+If the upload fails, Git publishing must not occur for that file. It is marked
+failed; correcting credentials alone does not retry it. Preserve the local file
+and follow [failed-record recovery](troubleshooting.md#retry-a-failed-record).
+Age-based local cleanup does not check processing state: review retention or
+disable it during initial validation so failed uploads remain recoverable.
 
 ## Optional Settings and Upgrades
 
