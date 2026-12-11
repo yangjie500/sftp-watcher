@@ -17,9 +17,10 @@ dependencies = [
     "alembic>=1.18.5",
     "boto3>=1.44.23",
     "cryptography>=50.0.0",
-    "opentelemetry-api>=1.43.0",
-    "opentelemetry-exporter-otlp-proto-http>=1.43.0",
-    "opentelemetry-sdk>=1.43.0",
+    "opentelemetry-api>=1.46.1",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.1",
+    "opentelemetry-instrumentation-logging>=0.67b1",
+    "opentelemetry-sdk>=1.46.1",
     "paramiko>=5.0.0",
     "python-dotenv>=1.2.2",
     "requests>=2.34.2",
@@ -68,7 +69,11 @@ addopts = """
     --tb=native -vv
     """
 # https://iscinumpy.gitlab.io/post/bound-version-constraints/#watch-for-warnings
-filterwarnings = "error"
+filterwarnings = [
+    "error",
+    # Contrib logging 0.67b1 still imports this deprecated SDK compatibility alias.
+    'ignore:The opentelemetry\._logs module is deprecated.*:DeprecationWarning:opentelemetry\.instrumentation\.logging',
+]
 # Doctest python code in docs, python code in src docstrings, test functions in tests
 testpaths = "docs src tests"
 

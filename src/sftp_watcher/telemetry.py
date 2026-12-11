@@ -1,12 +1,17 @@
 import logging
 from dataclasses import dataclass
+from typing import Any
 
+import requests
 from opentelemetry import trace
-from opentelemetry._logs import set_logger_provider
-from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.instrumentation.logging.handler import (  # pyright: ignore[reportMissingTypeStubs]
+    LoggingHandler,
+)
+from opentelemetry.logs import set_logger_provider
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
@@ -28,6 +33,16 @@ class ObservabilityProviders:
 _observability_providers: ObservabilityProviders | None = None
 
 
+class _InsecureTLSSession(requests.Session):
+    def send(
+        self, request: requests.PreparedRequest, **kwargs: Any
+    ) -> requests.Response:
+        # Apply the explicit OTLP opt-out before HTTPS pool selection, including
+        # when Requests or the exporter supplied a CA bundle from the environment.
+        kwargs["verify"] = False
+        return super().send(request, **kwargs)
+
+
 def configure_observability(
     *,
     enabled: bool = True,
@@ -43,13 +58,12 @@ def configure_observability(
 
     resource = Resource.create({"service.name": "sftp-watcher"})
 
-    span_exporter = OTLPSpanExporter()
-    log_exporter = OTLPLogExporter()
-
-    if not verify_tls:
-        # The OTLP HTTP exporter passes this value as requests' verify= argument.
-        span_exporter._certificate_file = False  # type: ignore # noqa: SLF001
-        log_exporter._certificate_file = False  # type: ignore # noqa: SLF001
+    span_exporter = OTLPSpanExporter(
+        session=_InsecureTLSSession() if not verify_tls else None
+    )
+    log_exporter = OTLPLogExporter(
+        session=_InsecureTLSSession() if not verify_tls else None
+    )
 
     trace_provider = TracerProvider(resource=resource)
     trace_provider.add_span_processor(BatchSpanProcessor(span_exporter))
