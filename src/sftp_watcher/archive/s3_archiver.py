@@ -7,7 +7,7 @@ from opentelemetry import (
 )
 
 from sftp_watcher.archive.models import ArchiveResult
-from sftp_watcher.archive.object_key import IdentityArchiveObjectKeyGenerator
+from sftp_watcher.archive.object_key import FilenameArchiveObjectKeyGenerator
 from sftp_watcher.state_store.models import DownloadRecord
 
 logger = logging.getLogger(__name__)
@@ -24,7 +24,7 @@ class S3DownloadedFileArchiver:
         *,
         client: S3UploadClient,
         bucket: str,
-        object_key_generator: IdentityArchiveObjectKeyGenerator,
+        object_key_generator: FilenameArchiveObjectKeyGenerator,
     ) -> None:
         if not bucket or any(char.isspace() or char in "/\\" for char in bucket):
             raise ValueError("Archive bucket must be a bucket name, not a URL or path")

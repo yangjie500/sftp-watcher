@@ -160,6 +160,10 @@ Example:
 ```
 
 This file is generated from filename metadata and the original SFTP remote path.
+When S3 archiving is enabled, it also includes an `artifact` object with `bucket`
+and `object_key` from the successful upload of the original tarball. When disabled,
+the field is omitted, as in the example above. Credentials and endpoint settings
+are not included. See the [manifest format](bundle-format.md#releasejson).
 
 ## Helm Chart Expansion
 
